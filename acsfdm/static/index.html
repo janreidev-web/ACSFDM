@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ACSFDM Camera Vision &amp; Gridline Controller</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <h1>ACSFDM Camera Vision</h1>
+        <p class="subtitle">Automated Corn Seed &amp; Fertilizer Dispensing Machine</p>
+      </div>
+    </div>
+
+    <div class="topbar-status">
+      <span id="stateBadge" class="pill pill-ready">READY</span>
+      <span id="trackBadge" class="pill pill-muted">Track: init</span>
+      <span id="fpsBadge" class="pill pill-muted">0 FPS</span>
+      <button id="btnPower" class="btn btn-power on" type="button">POWER: ON</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage-col">
+      <div class="video-card">
+        <div class="video-wrapper" id="videoWrapper">
+          <img id="videoFeed" src="/api/video.mjpg" alt="ACSFDM Live Vision Feed" />
+          <svg id="calOverlay" class="cal-overlay hidden" viewBox="0 0 960 540" preserveAspectRatio="none"></svg>
+          <div id="calHint" class="cal-hint hidden">
+            Click 4 ground corners clockwise: Top-Left (-33, 100), Top-Right (+33, 100), Bottom-Right (+33, 20), Bottom-Left (-33, 20) cm
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <button id="btnStart" class="btn btn-primary" type="button">Start / Resume</button>
+          <button id="btnPause" class="btn btn-warn" type="button">Pause / Stop</button>
+          <button id="btnReset" class="btn" type="button">Reset Line</button>
+          <button id="btnNextRow" class="btn" type="button">Next Row (+33 cm)</button>
+          <button id="btnRefill" class="btn" type="button">Refill Hoppers</button>
+          <button id="btnNudge" class="btn" type="button" title="Advance simulated/test pose by +5 cm">+5 cm Step</button>
+          <button id="btnCal4Pt" class="btn" type="button">4-Pt Calibrate</button>
+          <a class="btn" href="/api/export.csv" download="acsfdm_trial_report.csv">Export CSV</a>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Planting Line Checkpoints (Seed -&gt; +7&quot; Fert -&gt; +33 cm)</h2>
+          <span id="rowLabel" class="muted">Row 1</span>
+        </div>
+        <div id="checkpointStrip" class="checkpoint-strip"></div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head"><h2>Notifications &amp; Farmer Alerts</h2></div>
+          <ul id="alertsList" class="alerts-list"></ul>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Stop &amp; Action Log</h2></div>
+          <div id="actionLog" class="log-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="sidebar-col">
+      <div class="card">
+        <div class="card-head"><h2>Live Telemetry</h2></div>
+        <div class="metrics-grid">
+          <div class="metric">
+            <span class="label">Forward (Y)</span>
+            <strong id="mY">0.0 cm</strong>
+          </div>
+          <div class="metric">
+            <span class="label">Lateral Err (X)</span>
+            <strong id="mX">0.0 cm</strong>
+          </div>
+          <div class="metric">
+            <span class="label">Next Stop</span>
+            <strong id="mNext">30.0 cm</strong>
+          </div>
+          <div class="metric">
+            <span class="label">Holes Planted</span>
+            <strong id="mHoles">0</strong>
+          </div>
+          <div class="metric">
+            <span class="label">Seeds (Det / Exp)</span>
+            <strong id="mSeeds">0 / 0 (100%)</strong>
+          </div>
+          <div class="metric">
+            <span class="label">Fertilizer</span>
+            <strong id="mFert">0.0 g</strong>
+          </div>
+          <div class="metric">
+            <span class="label">Seed Hopper</span>
+            <strong id="mSeedHopper">60</strong>
+          </div>
+          <div class="metric">
+            <span class="label">Fert Hopper</span>
+            <strong id="mFertHopper">250 g</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Mode &amp; Camera Perspective</h2></div>
+        <div class="field-group">
+          <label>Corn Seed Mode (Thesis Flowchart)</label>
+          <div class="seg-row">
+            <button id="btnHybrid" class="seg-btn active" type="button">HYBRID (1 seed)</button>
+            <button id="btnOpv" class="seg-btn" type="button">OPV (3 seeds)</button>
+          </div>
+        </div>
+        <div class="field-group">
+          <label>Camera Placement Mode</label>
+          <div class="seg-row">
+            <button id="btnCamOnboard" class="seg-btn active" type="button">On-board (Angled)</button>
+            <button id="btnCamOverhead" class="seg-btn" type="button">Overhead (Top-down)</button>
+          </div>
+        </div>
+        <div class="check-row">
+          <label><input type="checkbox" id="chkBevInset" checked /> Show Bird's-Eye IPM Inset</label>
+          <label><input type="checkbox" id="chkTrackIdle" /> Track Hand Motion While Idle</label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Video Source &amp; Calibration</h2></div>
+        <div class="field-group">
+          <label for="selSource">Video Input</label>
+          <select id="selSource">
+            <option value="simulator">Built-in Soil &amp; Robot Simulator</option>
+            <option value="webcam">Live USB Webcam</option>
+            <option value="video_file">Recorded Video File</option>
+            <option value="stream_url">ESP32-CAM / IP Stream URL</option>
+          </select>
+        </div>
+        <div id="sourceExtra" class="grid-2 hidden">
+          <div id="wrapWebcam">
+            <label for="inWebcamIdx">Webcam Index</label>
+            <input id="inWebcamIdx" type="number" value="0" min="0" max="10" />
+          </div>
+          <div id="wrapPath" class="span-2 hidden">
+            <label for="inSourcePath">File Path or Stream URL</label>
+            <input id="inSourcePath" type="text" placeholder="http://192.168.4.1:81/stream" />
+          </div>
+        </div>
+        <button id="btnApplySource" class="btn btn-sm" type="button">Apply Video Source</button>
+
+        <hr class="sep" />
+        <div class="grid-3">
+          <div>
+            <label for="inHeight">Height (cm)</label>
+            <input id="inHeight" type="number" step="1" value="48" />
+          </div>
+          <div>
+            <label for="inPitch">Pitch (deg)</label>
+            <input id="inPitch" type="number" step="1" value="42" />
+          </div>
+          <div>
+            <label for="inOffsetY">Offset Y (cm)</label>
+            <input id="inOffsetY" type="number" step="1" value="-30" />
+          </div>
+        </div>
+        <div class="btn-row">
+          <button id="btnApplyExt" class="btn btn-sm" type="button">Apply Mount Geometry</button>
+          <button id="btnResetCal" class="btn btn-sm" type="button">Reset Cal</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Gridline Geometry (Thesis Specs)</h2></div>
+        <div class="grid-2">
+          <div>
+            <label for="inLineLen">Line Length (cm)</label>
+            <input id="inLineLen" type="number" step="10" value="220" />
+          </div>
+          <div>
+            <label for="inRowSpace">Row Spacing (cm)</label>
+            <input id="inRowSpace" type="number" step="1" value="33" />
+          </div>
+          <div>
+            <label for="inFertOffset">Fert Offset (cm / 7&quot;)</label>
+            <input id="inFertOffset" type="number" step="0.1" value="17.78" />
+          </div>
+          <div>
+            <label for="inHoleStep">Next Hole Step (cm)</label>
+            <input id="inHoleStep" type="number" step="1" value="33" />
+          </div>
+          <div>
+            <label for="inSpeed">Sim Speed (cm/s)</label>
+            <input id="inSpeed" type="number" step="1" value="18" />
+          </div>
+        </div>
+        <button id="btnApplyGrid" class="btn btn-sm" type="button">Update Gridlines</button>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>ESP32 Robot Bridge</h2>
+          <span id="espBadge" class="pill pill-ok">SIM</span>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label for="selTransport">Transport</label>
+            <select id="selTransport">
+              <option value="sim">Simulated ESP32</option>
+              <option value="tcp">Wi-Fi TCP</option>
+              <option value="serial">USB Serial</option>
+            </select>
+          </div>
+          <div>
+            <label for="inEspEndpoint">Host / COM Port</label>
+            <input id="inEspEndpoint" type="text" value="192.168.4.1" />
+          </div>
+        </div>
+        <button id="btnEspConnect" class="btn btn-sm" type="button">Connect ESP32</button>
+
+        <div class="btn-row">
+          <button class="btn btn-sm act-btn" data-action="DIBBLE" type="button">Test Dibble</button>
+          <button class="btn btn-sm act-btn" data-action="SEED" type="button">Test Seed</button>
+          <button class="btn btn-sm act-btn" data-action="FERTILIZER" type="button">Test Fert</button>
+        </div>
+        <pre id="wireLog" class="wire-log"></pre>
+      </div>
+    </aside>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
